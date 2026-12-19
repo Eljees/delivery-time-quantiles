@@ -1,0 +1,136 @@
+# delivery-time-quantiles
+
+Calibrated quantile forecasts for last-mile delivery time. Instead of a
+single "estimated 32 minutes" promise, predict a distribution — p10 / p50 /
+p90 — and measure whether the interval actually contains the truth as
+often as it claims.
+
+Built for researchers and practitioners working on fulfilment and
+last-mile delivery-time prediction with **public data only**. No data is
+bundled; a synthetic generator makes the quickstart run offline.
+
+## Why quantiles?
+
+Delivery promises are asymmetric: promising 30 minutes and taking 55 is
+far worse than promising 40 and taking 35. Quantile regression optimises
+the right loss for each promise level, and split-conformal calibration
+adjusts the interval so its empirical coverage matches its nominal level.
+This toolkit pairs the model with the evaluation discipline that usually
+goes missing: pinball loss per quantile, interval coverage and width, MAE
+by segment, chronological splits, and cross-city generalisation tests.
+
+## Quickstart
+
+```bash
+git clone https://github.com/<owner>/delivery-time-quantiles.git
+cd delivery-time-quantiles
+python -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/dtq demo
+```
+
+The demo trains on synthetic data, tests on future rows, breaks metrics
+down by city, and runs a cross-city holdout. Example output (synthetic
+data, seed 42 — not a real delivery network):
+
+```
+Trained on 3000 rows, tested on 1000 future rows.
+Overall:
+  mae_minutes: 5.612
+  median_absolute_error_minutes: 3.787
+  mean_actual_minutes: 29.113
+  pinball_p50: 2.806
+  interval_coverage: 0.769
+  mean_interval_width_minutes: 15.719
+Cross-city generalisation (held out city_c):
+  mae_minutes: 5.559
+  interval_coverage: 0.698
+```
+
+Coverage below the nominal 0.80 on future and held-out-city data is the
+point of measuring it: calibration holds under the training distribution,
+and drift or a new city breaks it in ways MAE alone never shows.
+
+## Library use
+
+```python
+from delivery_time_quantiles import QuantileDeliveryModel, evaluate, generate_synthetic
+from delivery_time_quantiles.evaluate import time_split
+
+df = generate_synthetic(n=4000, seed=42)   # or load your own CSV
+train, test = time_split(df)
+model = QuantileDeliveryModel(quantiles=(0.1, 0.5, 0.9)).fit(train)
+predictions = model.predict(test)          # p10 / p50 / p90 columns
+print(evaluate(test, predictions))
+```
+
+## CLI
+
+```bash
+dtq demo                                   # offline synthetic demo
+dtq train    --csv orders.csv --out model.pkl
+dtq predict  --model model.pkl --csv new_orders.csv --out predictions.csv
+dtq evaluate --model model.pkl --csv labelled.csv
+```
+
+## Input schema
+
+One row per delivery stop / order:
+
+| Column | Meaning |
+|---|---|
+| `order_id` | Unique id |
+| `city` | City / market identifier |
+| `pickup_lat`, `pickup_lon` | Pickup coordinates (decimal degrees) |
+| `dropoff_lat`, `dropoff_lon` | Dropoff coordinates |
+| `pickup_time` | Pickup timestamp (ISO 8601) |
+| `package_weight_kg`, `package_volume_l`, `items_count` | Load |
+| `zone_id` | Delivery zone identifier |
+| `zone_density` | Optional: orders per zone-hour |
+| `delivery_minutes` | Target (required for training/evaluation) |
+
+`delivery_time_quantiles.validate(df)` returns schema problems as a list
+of strings. Adapters for Amazon Last Mile Routing Challenge route records
+and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
+[docs/datasets.md](docs/datasets.md) for sources and licences.
+
+## Features and model
+
+- Haversine distance, log distance, cyclical hour, rush-hour and weekend
+  flags, package load, load per item, zone density (learned from training
+  data when not supplied), zone id, city indicators (unseen cities map to
+  all-zero, enabling cross-city evaluation).
+- One `HistGradientBoostingRegressor` per quantile (scikit-learn),
+  quantile-crossing removal, and split-conformal calibration of the outer
+  interval on a held-out slice.
+- Dependencies: numpy, pandas, scikit-learn only.
+
+## Evaluation
+
+- `pinball_loss` per quantile — the proper scoring rule for quantile
+  forecasts.
+- `coverage` and mean interval width — is the promise honest, and how
+  sharp is it?
+- `evaluate_by_segment` — MAE/coverage by city, rush hour, or any column.
+- `time_split` — train on the past, test on the future.
+- `cross_city_split` — train on other cities, test on a city the model
+  has never seen.
+
+## Roadmap
+
+- Weather and traffic-speed feature adapters for public feeds.
+- Route-sequence features (stop position, remaining stops) for
+  multi-stop routes.
+- Mondrian (per-segment) conformal calibration.
+- Benchmark harness comparing quantile models on public datasets with
+  fixed splits.
+- Prediction-interval sharpness/coverage tradeoff curves.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Public data only; synthetic
+results must be labelled synthetic.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

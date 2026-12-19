@@ -1,0 +1,111 @@
+"""Command line interface: ``dtq demo|train|predict|evaluate``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pickle
+import sys
+
+import pandas as pd
+
+from .data import load_csv
+from .evaluate import cross_city_split, evaluate, evaluate_by_segment, time_split
+from .models import QuantileDeliveryModel
+from .synthetic import generate_synthetic
+
+
+def _print_metrics(metrics: dict) -> None:
+    for key, value in metrics.items():
+        print(f"  {key}: {value:.3f}" if isinstance(value, float) else f"  {key}: {value}")
+
+
+def cmd_demo(args: argparse.Namespace) -> int:
+    print("Synthetic demo data (not a real delivery network).")
+    df = generate_synthetic(n=args.n, seed=args.seed)
+    train, test = time_split(df)
+    model = QuantileDeliveryModel().fit(train)
+    predictions = model.predict(test)
+    print(f"Trained on {len(train)} rows, tested on {len(test)} future rows.")
+    print("Overall:")
+    _print_metrics(evaluate(test, predictions))
+    print("By city:")
+    print(evaluate_by_segment(test, predictions, "city").round(3).to_string())
+    held_out = sorted(df["city"].unique())[-1]
+    train_x, test_x = cross_city_split(df, held_out)
+    model_x = QuantileDeliveryModel().fit(train_x)
+    print(f"Cross-city generalisation (held out {held_out}):")
+    _print_metrics(evaluate(test_x, model_x.predict(test_x)))
+    print("Sample predictions (minutes):")
+    sample = pd.concat(
+        [test[["city", "delivery_minutes"]].head(5).reset_index(drop=True),
+         predictions.head(5).round(1).reset_index(drop=True)],
+        axis=1,
+    )
+    print(sample.to_string(index=False))
+    return 0
+
+
+def cmd_train(args: argparse.Namespace) -> int:
+    df = load_csv(args.csv, require_target=True)
+    model = QuantileDeliveryModel().fit(df)
+    with open(args.out, "wb") as fh:
+        pickle.dump(model, fh)
+    print(f"Trained on {len(df)} rows; model saved to {args.out}")
+    return 0
+
+
+def cmd_predict(args: argparse.Namespace) -> int:
+    with open(args.model, "rb") as fh:
+        model = pickle.load(fh)
+    df = load_csv(args.csv)
+    out = pd.concat([df[["order_id"]].reset_index(drop=True),
+                     model.predict(df).round(2).reset_index(drop=True)], axis=1)
+    out.to_csv(args.out, index=False)
+    print(f"Wrote {len(out)} predictions to {args.out}")
+    return 0
+
+
+def cmd_evaluate(args: argparse.Namespace) -> int:
+    with open(args.model, "rb") as fh:
+        model = pickle.load(fh)
+    df = load_csv(args.csv, require_target=True)
+    metrics = evaluate(df, model.predict(df))
+    print(json.dumps(metrics, indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="dtq",
+        description="Calibrated quantile forecasts for last-mile delivery time.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    demo = sub.add_parser("demo", help="run the offline synthetic demo")
+    demo.add_argument("--n", type=int, default=4000)
+    demo.add_argument("--seed", type=int, default=42)
+    demo.set_defaults(func=cmd_demo)
+
+    train = sub.add_parser("train", help="train on a toolkit-schema CSV")
+    train.add_argument("--csv", required=True)
+    train.add_argument("--out", required=True)
+    train.set_defaults(func=cmd_train)
+
+    predict = sub.add_parser("predict", help="predict quantiles for a CSV")
+    predict.add_argument("--model", required=True)
+    predict.add_argument("--csv", required=True)
+    predict.add_argument("--out", required=True)
+    predict.set_defaults(func=cmd_predict)
+
+    evaluate_cmd = sub.add_parser("evaluate", help="evaluate a model on a CSV")
+    evaluate_cmd.add_argument("--model", required=True)
+    evaluate_cmd.add_argument("--csv", required=True)
+    evaluate_cmd.set_defaults(func=cmd_evaluate)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
