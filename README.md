@@ -1,8 +1,8 @@
 # delivery-time-quantiles
 
 Calibrated quantile forecasts for last-mile delivery time. Instead of a
-single "estimated 32 minutes" promise, predict a distribution — p10 / p50 /
-p90 — and measure whether the interval actually contains the truth as
+single "estimated 32 minutes" promise, predict a distribution, p10 / p50 /
+p90, and measure whether the interval actually contains the truth as
 often as it claims.
 
 Built for researchers and practitioners working on fulfilment and
@@ -31,7 +31,7 @@ python -m venv .venv
 
 The demo trains on synthetic data, tests on future rows, breaks metrics
 down by city, and runs a cross-city holdout. Example output (synthetic
-data, seed 42 — not a real delivery network):
+data, seed 42, not a real delivery network):
 
 ```
 Trained on 3000 rows, tested on 1000 future rows.
@@ -107,13 +107,13 @@ and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
 
 ## Evaluation
 
-- `pinball_loss` per quantile — the proper scoring rule for quantile
+- `pinball_loss` per quantile, the proper scoring rule for quantile
   forecasts.
-- `coverage` and mean interval width — is the promise honest, and how
+- `coverage` and mean interval width, is the promise honest, and how
   sharp is it?
-- `evaluate_by_segment` — MAE/coverage by city, rush hour, or any column.
-- `time_split` — train on the past, test on the future.
-- `cross_city_split` — train on other cities, test on a city the model
+- `evaluate_by_segment`, MAE/coverage by city, rush hour, or any column.
+- `time_split`, train on the past, test on the future.
+- `cross_city_split`, train on other cities, test on a city the model
   has never seen.
 
 ## Roadmap
@@ -133,4 +133,4 @@ results must be labelled synthetic.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
