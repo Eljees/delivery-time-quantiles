@@ -5,6 +5,7 @@ import numpy as np
 from delivery_time_quantiles import (
     QuantileDeliveryModel,
     coverage,
+    coverage_width_curve,
     evaluate,
     evaluate_by_segment,
     generate_synthetic,
@@ -24,6 +25,34 @@ class TestMetrics(unittest.TestCase):
 
     def test_coverage(self):
         self.assertEqual(coverage([1, 2, 3], [0, 0, 4], [2, 2, 5]), 2 / 3)
+
+    def test_coverage_width_curve_on_synthetic_data(self):
+        # Synthetic data only: wider intervals must cover at least as
+        # much and be wider, and rows come back sorted by level.
+        df = generate_synthetic(n=500, seed=7)
+        y = df["delivery_minutes"].to_numpy(dtype=float)
+        centre = np.median(y)
+        curve = coverage_width_curve(
+            y,
+            {
+                0.9: (np.full_like(y, centre - 30), np.full_like(y, centre + 30)),
+                0.5: (np.full_like(y, centre - 5), np.full_like(y, centre + 5)),
+            },
+        )
+        self.assertEqual(list(curve["nominal_coverage"]), [0.5, 0.9])
+        self.assertEqual(list(curve["mean_width_minutes"]), [10.0, 60.0])
+        self.assertLessEqual(curve.loc[0, "coverage"], curve.loc[1, "coverage"])
+        self.assertTrue((curve["n"] == len(y)).all())
+
+    def test_coverage_width_curve_rejects_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            coverage_width_curve([1.0], {})
+        with self.assertRaises(ValueError):
+            coverage_width_curve([1.0], {1.5: ([0.0], [2.0])})
+        with self.assertRaises(ValueError):
+            coverage_width_curve([1.0, 2.0], {0.8: ([0.0], [2.0])})
+        with self.assertRaises(ValueError):
+            coverage_width_curve([1.0], {0.8: ([2.0], [0.0])})
 
 
 class TestModel(unittest.TestCase):

@@ -25,6 +25,44 @@ def coverage(y_true, lower, upper) -> float:
     return float(np.mean(inside))
 
 
+def coverage_width_curve(y_true, intervals) -> pd.DataFrame:
+    """Coverage and mean width for intervals at several nominal levels.
+
+    ``intervals`` maps a nominal coverage level (for example 0.8 for an
+    80% interval) to a ``(lower, upper)`` pair of array-like bounds.
+    Returns one row per level, sorted by level, so the sharpness and
+    coverage tradeoff can be plotted directly. A well calibrated set of
+    intervals has empirical coverage close to the nominal level at the
+    smallest mean width.
+    """
+    y = np.asarray(y_true, dtype=float)
+    if y.size == 0:
+        raise ValueError("y_true must not be empty")
+    if not intervals:
+        raise ValueError("intervals must contain at least one level")
+    rows = []
+    for level, bounds in intervals.items():
+        level = float(level)
+        if not 0.0 < level < 1.0:
+            raise ValueError(f"nominal level must be in (0, 1), got {level}")
+        lower, upper = bounds
+        lower = np.asarray(lower, dtype=float)
+        upper = np.asarray(upper, dtype=float)
+        if lower.shape != y.shape or upper.shape != y.shape:
+            raise ValueError("interval bounds must match y_true in shape")
+        if np.any(lower > upper):
+            raise ValueError("interval lower bound exceeds upper bound")
+        rows.append(
+            {
+                "nominal_coverage": level,
+                "coverage": coverage(y, lower, upper),
+                "mean_width_minutes": float(np.mean(upper - lower)),
+                "n": int(y.size),
+            }
+        )
+    return pd.DataFrame(rows).sort_values("nominal_coverage").reset_index(drop=True)
+
+
 def evaluate(df: pd.DataFrame, predictions: pd.DataFrame) -> dict:
     """Score predictions (p10/p50/p90 style columns) against the target."""
     y = df[TARGET_COLUMN].to_numpy(dtype=float)

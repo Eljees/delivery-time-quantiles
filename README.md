@@ -111,6 +111,9 @@ and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
   forecasts.
 - `coverage` and mean interval width, is the promise honest, and how
   sharp is it?
+- `coverage_width_curve`, empirical coverage and mean width for
+  intervals at several nominal levels, for plotting the sharpness and
+  coverage tradeoff.
 - `evaluate_by_segment`, MAE/coverage by city, rush hour, or any column.
 - `time_split`, train on the past, test on the future.
 - `cross_city_split`, train on other cities, test on a city the model
@@ -124,7 +127,6 @@ and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
 - Mondrian (per-segment) conformal calibration.
 - Benchmark harness comparing quantile models on public datasets with
   fixed splits.
-- Prediction-interval sharpness/coverage tradeoff curves.
 
 ## Contributing
 
