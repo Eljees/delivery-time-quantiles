@@ -1,5 +1,6 @@
 """Calibrated quantile forecasts for last-mile delivery time."""
 
+from .benchmark import constant_quantile_predictions, run_benchmark, summarise
 from .evaluate import (
     coverage,
     coverage_width_curve,
@@ -12,9 +13,10 @@ from .models import QuantileDeliveryModel
 from .schema import validate
 from .synthetic import generate_synthetic
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = [
     "FeatureBuilder",
+    "constant_quantile_predictions",
     "QuantileDeliveryModel",
     "coverage",
     "coverage_width_curve",
@@ -23,5 +25,7 @@ __all__ = [
     "generate_synthetic",
     "haversine_km",
     "pinball_loss",
+    "run_benchmark",
+    "summarise",
     "validate",
 ]

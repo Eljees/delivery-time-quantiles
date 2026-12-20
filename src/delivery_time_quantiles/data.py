@@ -74,20 +74,56 @@ def load_amazon_lastmile(path: str | Path) -> pd.DataFrame:
         return from_amazon_lastmile(json.load(fh))
 
 
+# Column variants seen across LaDe releases. The published LaDe-D CSVs
+# (for example delivery_jl.csv) use accept_gps_lat/lng for the courier
+# position when the task was accepted, bare lat/lng for the package stop,
+# aoi_id for the zone, and yearless "MM-DD HH:MM:SS" timestamps.
 _LADE_COLUMN_MAP = {
     "order_id": ["order_id", "package_id", "waybill_id"],
     "city": ["city", "region_id", "city_id"],
-    "pickup_lat": ["pickup_lat", "accept_lat", "sender_lat"],
-    "pickup_lon": ["pickup_lon", "accept_lng", "sender_lng", "accept_lon"],
-    "dropoff_lat": ["dropoff_lat", "delivery_lat", "recipient_lat"],
-    "dropoff_lon": ["dropoff_lon", "delivery_lng", "recipient_lng", "delivery_lon"],
-    "pickup_time": ["pickup_time", "accept_time", "pickup_timestamp"],
+    "pickup_lat": ["pickup_lat", "accept_gps_lat", "accept_lat", "sender_lat"],
+    "pickup_lon": [
+        "pickup_lon", "accept_gps_lng", "accept_lng", "sender_lng", "accept_lon",
+    ],
+    "dropoff_lat": ["dropoff_lat", "delivery_lat", "recipient_lat", "lat"],
+    "dropoff_lon": [
+        "dropoff_lon", "delivery_lng", "recipient_lng", "delivery_lon", "lng",
+    ],
+    "pickup_time": ["accept_time", "pickup_time", "pickup_timestamp"],
     "zone_id": ["zone_id", "aoi_id", "area_id"],
 }
 
 
-def from_lade(df: pd.DataFrame) -> pd.DataFrame:
-    """Map a LaDe style parcel frame onto the toolkit schema."""
+def _parse_lade_times(values: pd.Series, placeholder_year: int) -> pd.Series:
+    """Parse LaDe timestamps, which may omit the year ("MM-DD HH:MM:SS").
+
+    Yearless values get ``placeholder_year`` so month, day, and time of
+    day survive; the year itself, and therefore day-of-week features
+    derived from it, are placeholders and must not be read as the true
+    collection calendar.
+    """
+    text = values.astype(str)
+    yearless = text.str.match(r"^\d{2}-\d{2}[ T]")
+    if yearless.any():
+        text = text.where(~yearless, f"{placeholder_year}-" + text)
+    return pd.to_datetime(text, utc=True, errors="coerce")
+
+
+def from_lade(
+    df: pd.DataFrame,
+    placeholder_year: int = 2022,
+    drop_incomplete: bool = False,
+) -> pd.DataFrame:
+    """Map a LaDe style parcel frame onto the toolkit schema.
+
+    The target is accept-to-delivery minutes (``delivery_time`` minus
+    ``accept_time``): how long a task took from courier acceptance to
+    completion, which includes waiting and other stops on the way. It is
+    not pure driving time. Rows whose delivery precedes acceptance are
+    treated as next-day completions. With ``drop_incomplete=True``, rows
+    missing coordinates or timestamps are dropped instead of raising;
+    count them before calling if the drop rate matters to your analysis.
+    """
     rename = {}
     for target, candidates in _LADE_COLUMN_MAP.items():
         found = next((c for c in candidates if c in df.columns), None)
@@ -104,12 +140,22 @@ def from_lade(df: pd.DataFrame) -> pd.DataFrame:
     out["package_weight_kg"] = out.get("package_weight_kg", 1.0)
     out["package_volume_l"] = out.get("package_volume_l", 1.0)
     out["items_count"] = out.get("items_count", 1)
+    start = _parse_lade_times(out["pickup_time"], placeholder_year)
+    out["pickup_time"] = start
     if "delivery_time" in df.columns and "delivery_minutes" not in out.columns:
-        start = pd.to_datetime(out["pickup_time"], utc=True)
-        end = pd.to_datetime(df["delivery_time"], utc=True)
-        out["delivery_minutes"] = (end - start).dt.total_seconds() / 60.0
+        end = _parse_lade_times(df["delivery_time"], placeholder_year)
+        minutes = (end - start).dt.total_seconds() / 60.0
+        out["delivery_minutes"] = minutes.where(minutes >= 0, minutes + 24 * 60)
+    if drop_incomplete:
+        needed = [
+            "pickup_lat", "pickup_lon", "dropoff_lat", "dropoff_lon",
+            "pickup_time",
+        ]
+        if "delivery_minutes" in out.columns:
+            needed.append("delivery_minutes")
+        out = out.dropna(subset=needed).reset_index(drop=True)
     return require_valid(out)
 
 
-def load_lade_csv(path: str | Path) -> pd.DataFrame:
-    return from_lade(pd.read_csv(path))
+def load_lade_csv(path: str | Path, **kwargs) -> pd.DataFrame:
+    return from_lade(pd.read_csv(path), **kwargs)

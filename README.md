@@ -119,14 +119,26 @@ and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
 - `cross_city_split`, train on other cities, test on a city the model
   has never seen.
 
+## Benchmark
+
+A fixed conformal benchmark compares a constant-quantile baseline,
+uncalibrated quantile regression, and split-conformal calibration on
+chronological and cross-city splits over 5 seeds. On public LaDe data
+(Jilin and Yantai, 40,000 rows, accept-to-completion minutes) the
+conformal interval covers 0.799 against its 0.80 nominal level on
+future data, where the uncalibrated interval covers 0.770; cross-city
+coverage breaks in both directions (0.874 and 0.727), which is the
+failure mode worth measuring before promising times in a new city.
+Full tables, cleaning rules, and reproduction commands:
+[docs/benchmark.md](docs/benchmark.md).
+
 ## Roadmap
 
 - Weather and traffic-speed feature adapters for public feeds.
 - Route-sequence features (stop position, remaining stops) for
   multi-stop routes.
 - Mondrian (per-segment) conformal calibration.
-- Benchmark harness comparing quantile models on public datasets with
-  fixed splits.
+- Benchmarks on the remaining LaDe cities and Amazon Last Mile routes.
 
 ## Contributing
 

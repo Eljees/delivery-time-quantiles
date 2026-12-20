@@ -24,11 +24,17 @@ point and document any target definition you use.
 ## LaDe
 
 LaDe is a public last-mile delivery dataset from Cainiao (parcel and
-courier records across Chinese cities). `load_lade_csv(path)` maps common
-LaDe column variants onto the toolkit schema and derives
-`delivery_minutes` from accept and delivery timestamps when both exist.
-Column names differ between releases; the adapter raises a clear error
-listing what it looked for.
+courier records across Chinese cities), released at
+<https://huggingface.co/datasets/Cainiao-AI/LaDe> under Apache 2.0.
+`load_lade_csv(path)` maps the published LaDe-D columns (accept GPS
+coordinates, bare lat/lng stop coordinates, aoi_id, yearless
+timestamps) and common variants onto the toolkit schema, deriving
+`delivery_minutes` as accept-to-completion minutes. That target
+includes waiting and other stops; it is not pure driving time.
+Timestamps omit the year, so the adapter inserts a placeholder year
+and day-of-week features are approximate. See
+[benchmark.md](benchmark.md) for a worked example on the Jilin and
+Yantai files.
 
 ## Your own data
 

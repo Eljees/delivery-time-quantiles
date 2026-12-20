@@ -17,7 +17,8 @@ class QuantileDeliveryModel:
     calibrates the outer interval on a held-out calibration slice with a
     split-conformal adjustment so empirical coverage matches the nominal
     level on data drawn from the same distribution. Quantile crossing is
-    removed by sorting each prediction row.
+    removed by sorting each prediction row. Set ``calibrate=False`` for
+    the uncalibrated quantile-regression baseline.
     """
 
     def __init__(
@@ -25,6 +26,7 @@ class QuantileDeliveryModel:
         quantiles: tuple[float, ...] = (0.1, 0.5, 0.9),
         calibration_fraction: float = 0.2,
         random_state: int = 42,
+        calibrate: bool = True,
         **model_kwargs,
     ) -> None:
         if not 0 < calibration_fraction < 0.9:
@@ -32,6 +34,7 @@ class QuantileDeliveryModel:
         self.quantiles = tuple(sorted(quantiles))
         self.calibration_fraction = calibration_fraction
         self.random_state = random_state
+        self.calibrate = calibrate
         self.model_kwargs = {
             "max_iter": 200,
             "learning_rate": 0.08,
@@ -61,6 +64,11 @@ class QuantileDeliveryModel:
             model.fit(x_train, y_train)
             self.models_[q] = model
 
+        if not self.calibrate:
+            # Uncalibrated baseline: same quantile models, no conformal
+            # adjustment. Useful for measuring what calibration buys.
+            self.conformal_adjustment_ = 0.0
+            return self
         # Split-conformal adjustment for the outer interval.
         raw = self._raw_predict(cal)
         low, high = raw[:, 0], raw[:, -1]
