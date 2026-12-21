@@ -69,15 +69,33 @@ class QuantileDeliveryModel:
             # adjustment. Useful for measuring what calibration buys.
             self.conformal_adjustment_ = 0.0
             return self
-        # Split-conformal adjustment for the outer interval.
-        raw = self._raw_predict(cal)
+        self.calibrate_on(cal)
+        return self
+
+    def calibrate_on(self, df: pd.DataFrame) -> float:
+        """Recompute the conformal adjustment on labelled local data.
+
+        The quantile models are not refitted; only the constant
+        split-conformal adjustment of the outer interval changes. This
+        is the local-recalibration step for a new city: keep the model
+        trained elsewhere, collect a modest number of local outcomes,
+        and reset the adjustment so coverage matches the nominal level
+        under the local distribution. It cannot repair a model whose
+        predictions rank or scale badly in the new city; that shows up
+        as a much wider interval, which is the honest signal to
+        retrain. Returns the new adjustment in minutes.
+        """
+        if not self.models_:
+            raise RuntimeError("model is not fitted")
+        df = require_valid(df, require_target=True)
+        raw = self._raw_predict(df)
         low, high = raw[:, 0], raw[:, -1]
-        y_cal = cal[TARGET_COLUMN].to_numpy(dtype=float)
-        scores = np.maximum(low - y_cal, y_cal - high)
+        y = df[TARGET_COLUMN].to_numpy(dtype=float)
+        scores = np.maximum(low - y, y - high)
         nominal = self.quantiles[-1] - self.quantiles[0]
         level = min(1.0, np.ceil((len(scores) + 1) * nominal) / len(scores))
         self.conformal_adjustment_ = float(np.quantile(scores, level))
-        return self
+        return self.conformal_adjustment_
 
     def _raw_predict(self, df: pd.DataFrame) -> np.ndarray:
         x = self.features_.transform(df)

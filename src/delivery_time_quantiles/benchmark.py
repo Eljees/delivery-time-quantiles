@@ -33,6 +33,7 @@ from .schema import TARGET_COLUMN
 METHODS = ("constant_quantile", "quantile_uncalibrated", "quantile_conformal")
 DEFAULT_QUANTILES = (0.1, 0.5, 0.9)
 DEFAULT_LEVELS = (0.5, 0.8, 0.9)
+DEFAULT_CALIBRATION_SIZES = (0, 50, 100, 250, 500, 1000, 2500, 5000, 10000)
 
 
 def constant_quantile_predictions(
@@ -169,6 +170,132 @@ def run_benchmark(
         "levels": pd.concat(level_rows, ignore_index=True),
         "segments": pd.concat(segment_rows, ignore_index=True),
     }
+
+
+def _curve_rows(
+    setting: str,
+    target: str,
+    train: pd.DataFrame,
+    pool: pd.DataFrame,
+    test: pd.DataFrame,
+    seed: int,
+    sizes: tuple[int, ...],
+    quantiles: tuple[float, ...],
+    calibrate_on_train: bool,
+) -> list[dict]:
+    """Coverage and width as the local calibration set grows.
+
+    One model is fitted per seed and held fixed across sizes, so the
+    curve isolates the calibration set size. Calibration rows are a
+    seeded random subsample of ``pool`` (nested across sizes: larger
+    sizes extend smaller ones), never drawn from ``test``. Size 0 keeps
+    whatever adjustment fitting produced: source-city calibration for
+    the cross-city setting, no calibration for the chronological one.
+    """
+    model = QuantileDeliveryModel(
+        quantiles=quantiles, random_state=seed, calibrate=calibrate_on_train
+    ).fit(train)
+    rng = np.random.default_rng(10000 + seed)
+    order = rng.permutation(len(pool))
+    nominal = quantiles[-1] - quantiles[0]
+    rows = []
+    for size in sizes:
+        if size > 0:
+            if size > len(pool):
+                raise ValueError(
+                    f"calibration size {size} exceeds pool of {len(pool)} rows"
+                )
+            model.calibrate_on(pool.iloc[order[:size]])
+        predictions = model.predict(test)
+        metrics = evaluate(test, predictions)
+        rows.append(
+            {
+                "setting": setting,
+                "target": target,
+                "seed": seed,
+                "calibration_n": size,
+                "n_train": len(train),
+                "n_pool": len(pool),
+                "n_test": len(test),
+                "nominal_coverage": nominal,
+                "interval_coverage": metrics["interval_coverage"],
+                "coverage_gap": metrics["interval_coverage"] - nominal,
+                "mean_interval_width_minutes": metrics[
+                    "mean_interval_width_minutes"
+                ],
+                "mae_minutes": metrics["mae_minutes"],
+                "conformal_adjustment_minutes": model.conformal_adjustment_,
+            }
+        )
+    return rows
+
+
+def run_calibration_curve(
+    df: pd.DataFrame,
+    seeds: tuple[int, ...] = (0, 1, 2, 3, 4),
+    sizes: tuple[int, ...] = DEFAULT_CALIBRATION_SIZES,
+    quantiles: tuple[float, ...] = DEFAULT_QUANTILES,
+) -> pd.DataFrame:
+    """How much calibration data does honest coverage need?
+
+    Two settings, one row per setting, target, seed, and size:
+
+    - ``chronological``: all cities pooled, sorted by pickup time.
+      The model trains on the earliest 50% of rows with no conformal
+      calibration, the calibration pool is the next 25%, and the test
+      set is the latest 25%. Size 0 is the uncalibrated interval.
+    - ``cross_city``: one row set per held-out city. The model trains
+      and calibrates on the other cities, exactly as in
+      ``run_benchmark``. The target city is sorted by pickup time; its
+      earliest 75% form the local calibration pool and its latest 25%
+      are the test set, so local calibration rows always precede the
+      test rows. Size 0 is source-city calibration with no local data;
+      larger sizes recalibrate on that many local rows without
+      refitting, which is the launch question for a new city.
+
+    Calibration subsamples are random draws from the pool, so the
+    curve measures sample size, not recency: it assumes local
+    calibration rows are exchangeable with the test period. Temporal
+    drift inside the target city is covered by the chronological
+    setting and by ``run_benchmark``, not by this curve. MAE does not
+    move with calibration size because the median prediction is
+    untouched; it is reported so width can be read against accuracy.
+    """
+    if 0 not in sizes:
+        raise ValueError("sizes must include 0 (no local calibration)")
+    ordered = df.sort_values("pickup_time").reset_index(drop=True)
+    n = len(ordered)
+    chrono_train = ordered.iloc[: n // 2]
+    chrono_pool = ordered.iloc[n // 2 : 3 * n // 4]
+    chrono_test = ordered.iloc[3 * n // 4 :]
+    cities = sorted(df["city"].astype(str).unique())
+
+    rows: list[dict] = []
+    for seed in seeds:
+        rows.extend(
+            _curve_rows(
+                "chronological", "pooled", chrono_train, chrono_pool,
+                chrono_test, seed, sizes, quantiles,
+                calibrate_on_train=False,
+            )
+        )
+        if len(cities) > 1:
+            for city in cities:
+                source = df[df["city"].astype(str) != city]
+                target = (
+                    df[df["city"].astype(str) == city]
+                    .sort_values("pickup_time")
+                    .reset_index(drop=True)
+                )
+                cut = 3 * len(target) // 4
+                rows.extend(
+                    _curve_rows(
+                        "cross_city", city, source, target.iloc[:cut],
+                        target.iloc[cut:], seed, sizes, quantiles,
+                        calibrate_on_train=True,
+                    )
+                )
+    return pd.DataFrame(rows)
 
 
 def summarise(frame: pd.DataFrame, group_columns: list[str]) -> pd.DataFrame:

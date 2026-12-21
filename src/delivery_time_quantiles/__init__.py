@@ -1,6 +1,11 @@
 """Calibrated quantile forecasts for last-mile delivery time."""
 
-from .benchmark import constant_quantile_predictions, run_benchmark, summarise
+from .benchmark import (
+    constant_quantile_predictions,
+    run_benchmark,
+    run_calibration_curve,
+    summarise,
+)
 from .evaluate import (
     coverage,
     coverage_width_curve,
@@ -26,6 +31,7 @@ __all__ = [
     "haversine_km",
     "pinball_loss",
     "run_benchmark",
+    "run_calibration_curve",
     "summarise",
     "validate",
 ]

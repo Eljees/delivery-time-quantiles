@@ -6,6 +6,7 @@ from delivery_time_quantiles import QuantileDeliveryModel, generate_synthetic
 from delivery_time_quantiles.benchmark import (
     constant_quantile_predictions,
     run_benchmark,
+    run_calibration_curve,
     summarise,
 )
 from delivery_time_quantiles.data import from_lade
@@ -98,6 +99,63 @@ class TestBenchmark(unittest.TestCase):
         self.assertEqual(model.conformal_adjustment_, 0.0)
         predictions = model.predict(df)
         self.assertTrue((predictions["p10"] <= predictions["p90"]).all())
+
+    def test_calibrate_on_recalibrates_without_refitting(self):
+        # Synthetic data only: this checks the mechanics, not any real
+        # delivery network. Recalibrating on labelled local rows must
+        # set a finite adjustment and leave the median untouched.
+        df = generate_synthetic(n=2000, seed=7)
+        model = QuantileDeliveryModel(calibrate=False).fit(df.iloc[:1500])
+        before = model.predict(df.iloc[1500:])
+        adjustment = model.calibrate_on(df.iloc[1500:])
+        after = model.predict(df.iloc[1500:])
+        self.assertEqual(adjustment, model.conformal_adjustment_)
+        self.assertTrue(abs(adjustment) < 1e6)
+        self.assertTrue((before["p50"] == after["p50"]).all())
+        with self.assertRaises(RuntimeError):
+            QuantileDeliveryModel().calibrate_on(df)
+
+
+class TestCalibrationCurve(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Synthetic data only, sized so the largest calibration size
+        # fits inside every pool.
+        df = generate_synthetic(n=6000, seed=13)
+        cls.curve = run_calibration_curve(
+            df, seeds=(0, 1), sizes=(0, 100, 500)
+        )
+
+    def test_curve_shape_and_settings(self):
+        curve = self.curve
+        self.assertEqual(set(curve["setting"]), {"chronological", "cross_city"})
+        self.assertEqual(set(curve["calibration_n"]), {0, 100, 500})
+        # Chronological plus one cross-city target per synthetic city,
+        # for each seed and size.
+        targets = curve.groupby("setting")["target"].nunique()
+        self.assertEqual(targets.loc["chronological"], 1)
+        self.assertGreaterEqual(targets.loc["cross_city"], 2)
+        self.assertEqual(
+            len(curve), 2 * 3 * (1 + targets.loc["cross_city"])
+        )
+        self.assertTrue(curve["interval_coverage"].between(0, 1).all())
+        self.assertTrue((curve["mean_interval_width_minutes"] > 0).all())
+        # Test rows are never calibration rows: pool plus test is the
+        # target frame, and the largest size fits in the pool.
+        self.assertTrue((curve["calibration_n"] <= curve["n_pool"]).all())
+
+    def test_mae_does_not_move_with_calibration_size(self):
+        # Calibration only widens or narrows the outer interval; the
+        # median, and therefore MAE, is fixed within a seed and target.
+        grouped = self.curve.groupby(["setting", "target", "seed"])[
+            "mae_minutes"
+        ].nunique()
+        self.assertTrue((grouped == 1).all())
+
+    def test_sizes_must_include_zero(self):
+        df = generate_synthetic(n=600, seed=3)
+        with self.assertRaises(ValueError):
+            run_calibration_curve(df, seeds=(0,), sizes=(100,))
 
 
 if __name__ == "__main__":

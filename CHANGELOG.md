@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Local recalibration: `QuantileDeliveryModel.calibrate_on` recomputes
+  the split-conformal adjustment on labelled local data without
+  refitting, for launching a model trained elsewhere in a new city.
+- Calibration-set size curve (`run_calibration_curve`,
+  benchmarks/calibration_curve.py): coverage and width against 0 to
+  10,000 calibration rows in chronological and cross-city settings.
+  On public LaDe data (Jilin and Yantai, 5 seeds), 500 local rows
+  bring cross-city coverage within about 0.01 of the 0.80 nominal
+  level in both directions; small sets are unstable across seeds.
+  Full method, tables, and limits in docs/benchmark.md.
+
 ## 0.2.0
 
 - Conformal benchmark harness (`run_benchmark`, `summarise`,

@@ -111,6 +111,92 @@ By segment, conformal model, chronological split:
   split, with Jilin slightly over (0.812) and Yantai slightly under
   (0.790). Per-segment (Mondrian) calibration is the natural next step.
 
+## Calibration-set size: how much local data fixes coverage?
+
+The cross-city result above raises the launch question: if a model
+trained and calibrated elsewhere arrives in a new city, how many
+labelled local rows, used only to recompute the conformal adjustment
+with the model held fixed (`QuantileDeliveryModel.calibrate_on`), does
+it take to restore nominal coverage, and what happens to width?
+
+Method, on the same 40,000-row LaDe sample, seeds 0 to 4, nominal
+coverage 0.80. One model is fitted per seed and held fixed across
+sizes, so the curve isolates calibration set size. Calibration rows
+are seeded random subsamples, nested across sizes, drawn from a pool
+that always precedes the test rows in time; test rows are never used
+for calibration. Random subsamples measure sample size, not recency:
+they assume local calibration rows are exchangeable with the test
+period. Two settings:
+
+- Chronological, pooled cities: train on the earliest 50% of rows
+  with no conformal calibration, calibration pool the next 25%
+  (10,000 rows), test the latest 25% (10,000 rows). Size 0 is the
+  uncalibrated interval. Training on half the data makes MAE worse
+  than the headline benchmark (99.93 vs 97.11 minutes); the settings
+  are not directly comparable.
+- Cross-city, per held-out city: train and calibrate on the other
+  city, as in the benchmark above. The target city is sorted by
+  accept time; its earliest 75% (15,000 rows) form the local pool and
+  its latest 25% (5,000 rows) are the test set, so cross-city MAE
+  here (Jilin 105.23, Yantai 132.85) is measured on a later subset
+  than the full-city figures above. Size 0 is source-city calibration
+  with no local data.
+
+Coverage, mean plus or minus standard deviation over 5 seeds:
+
+| Calibration rows | Chronological pooled | Cross-city Jilin | Cross-city Yantai |
+|---|---|---|---|
+| 0 | 0.769 +/- 0.005 | 0.872 +/- 0.008 | 0.736 +/- 0.017 |
+| 50 | 0.864 +/- 0.017 | 0.784 +/- 0.024 | 0.835 +/- 0.041 |
+| 100 | 0.824 +/- 0.038 | 0.787 +/- 0.019 | 0.834 +/- 0.024 |
+| 250 | 0.816 +/- 0.029 | 0.802 +/- 0.020 | 0.814 +/- 0.007 |
+| 500 | 0.808 +/- 0.015 | 0.811 +/- 0.011 | 0.812 +/- 0.004 |
+| 1,000 | 0.809 +/- 0.013 | 0.810 +/- 0.009 | 0.806 +/- 0.006 |
+| 2,500 | 0.807 +/- 0.007 | 0.808 +/- 0.005 | 0.809 +/- 0.007 |
+| 5,000 | 0.806 +/- 0.004 | 0.807 +/- 0.003 | 0.811 +/- 0.006 |
+| 10,000 | 0.807 +/- 0.002 | 0.809 +/- 0.002 | 0.813 +/- 0.004 |
+
+Mean interval width in minutes at selected sizes:
+
+| Calibration rows | Chronological pooled | Cross-city Jilin | Cross-city Yantai |
+|---|---|---|---|
+| 0 | 311.5 | 429.5 | 353.0 |
+| 500 | 327.1 | 397.9 | 391.7 |
+| 10,000 | 326.6 | 397.3 | 391.9 |
+
+Reading the curve:
+
+- Local recalibration fixes cross-city coverage in both directions
+  without refitting. Jilin over-coverage (0.872) comes down to 0.809
+  and the interval narrows by about 32 minutes; Yantai
+  under-coverage (0.736) rises to 0.813 at a cost of about 39
+  minutes of extra width. Coverage is repaired; accuracy is not.
+  MAE is unchanged by construction, because calibration never touches
+  the median, and the Yantai model is still the weaker model.
+- A few hundred local rows get most of the way there. At 500 rows,
+  coverage is within about 0.01 of nominal in all three settings.
+  What larger sets buy is stability: the seed standard deviation
+  falls from 0.017 to 0.041 at 50 rows to at most 0.007 at 2,500
+  rows. A launch decision based on 50 local outcomes is a coin flip
+  about which side of nominal it lands on.
+- Small calibration sets over-cover in the chronological and Yantai
+  settings (0.864 and 0.835 at 50 rows) and under-cover in Jilin
+  (0.784). The finite-sample conformal correction and heavy-tailed
+  calibration scores make small-sample adjustments noisy and, where
+  the pool period is harder than the test period, biased wide. The
+  slight over-coverage that remains at 10,000 rows (0.807 to 0.813)
+  is consistent with the pool preceding the test period: calibration
+  matches the pool distribution, and drift between pool and test is
+  not corrected by more pool data.
+- Limits: two cities, one sampled frame, random rather than most
+  recent calibration rows, and a constant adjustment that cannot fix
+  segment-level miscoverage inside the new city. Per-segment
+  (Mondrian) local calibration is the natural next step.
+
+Reproduce with
+[`benchmarks/calibration_curve.py`](../benchmarks/calibration_curve.py);
+library entry point: `delivery_time_quantiles.run_calibration_curve`.
+
 ## Synthetic data
 
 The same harness on the built-in synthetic generator (8,000 rows per
@@ -142,6 +228,11 @@ python benchmarks/conformal_benchmark.py --source synthetic --n 8000
 # LaDe: download delivery_jl.csv and delivery_yt.csv from
 # https://huggingface.co/datasets/Cainiao-AI/LaDe/tree/main/delivery
 python benchmarks/conformal_benchmark.py --source lade \
+    --lade-csv delivery_jl.csv --lade-csv delivery_yt.csv \
+    --max-per-city 20000 --seeds 0,1,2,3,4
+
+# Calibration-set size curve, same LaDe sample:
+python benchmarks/calibration_curve.py --source lade \
     --lade-csv delivery_jl.csv --lade-csv delivery_yt.csv \
     --max-per-city 20000 --seeds 0,1,2,3,4
 ```

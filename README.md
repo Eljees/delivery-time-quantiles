@@ -102,7 +102,9 @@ and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
   all-zero, enabling cross-city evaluation).
 - One `HistGradientBoostingRegressor` per quantile (scikit-learn),
   quantile-crossing removal, and split-conformal calibration of the outer
-  interval on a held-out slice.
+  interval on a held-out slice. `model.calibrate_on(local_df)` resets
+  the adjustment on labelled local data without refitting, for a model
+  arriving in a new city.
 - Dependencies: numpy, pandas, scikit-learn only.
 
 ## Evaluation
@@ -129,6 +131,10 @@ conformal interval covers 0.799 against its 0.80 nominal level on
 future data, where the uncalibrated interval covers 0.770; cross-city
 coverage breaks in both directions (0.874 and 0.727), which is the
 failure mode worth measuring before promising times in a new city.
+Recalibrating on local data without refitting repairs that coverage:
+500 labelled rows from the new city bring coverage within about 0.01
+of nominal in both directions, and 2,500 rows make it stable across
+seeds, at a width cost where the arriving model was overconfident.
 Full tables, cleaning rules, and reproduction commands:
 [docs/benchmark.md](docs/benchmark.md).
 
