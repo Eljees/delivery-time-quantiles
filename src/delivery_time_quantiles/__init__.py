@@ -12,6 +12,7 @@ from .evaluate import (
     evaluate,
     evaluate_by_segment,
     pinball_loss,
+    rolling_coverage,
 )
 from .features import FeatureBuilder, haversine_km
 from .models import QuantileDeliveryModel
@@ -30,6 +31,7 @@ __all__ = [
     "generate_synthetic",
     "haversine_km",
     "pinball_loss",
+    "rolling_coverage",
     "run_benchmark",
     "run_calibration_curve",
     "summarise",

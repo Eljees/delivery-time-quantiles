@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Coverage drift monitoring: `rolling_coverage` groups labelled
+  outcomes into chronological windows and reports empirical interval
+  coverage with a Wilson score interval, below/above miss rates, and
+  mean width per window. Windows are flagged `undercovering` or
+  `overcovering` only when the Wilson interval excludes the nominal
+  level; windows below `min_window` rows (default 100) report
+  `insufficient_data` and are never flagged.
 - Local recalibration: `QuantileDeliveryModel.calibrate_on` recomputes
   the split-conformal adjustment on labelled local data without
   refitting, for launching a model trained elsewhere in a new city.

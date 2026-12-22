@@ -117,6 +117,16 @@ and LaDe style parcel CSVs live in `delivery_time_quantiles.data`; see
   intervals at several nominal levels, for plotting the sharpness and
   coverage tradeoff.
 - `evaluate_by_segment`, MAE/coverage by city, rush hour, or any column.
+- `rolling_coverage`, coverage drift monitoring after calibration:
+  labelled outcomes are grouped into chronological windows, each with
+  empirical coverage, a Wilson score interval, the share of outcomes
+  below and above the interval, and a status flag. A window is flagged
+  `undercovering` or `overcovering` only when the Wilson interval
+  excludes the nominal level, and windows under `min_window` rows
+  (default 100) report `insufficient_data` instead of a flag, so small
+  samples do not raise drift alarms. Outcomes above the interval are
+  deliveries slower than promised; a sustained flag is the prompt to
+  recalibrate on recent local data with `model.calibrate_on`.
 - `time_split`, train on the past, test on the future.
 - `cross_city_split`, train on other cities, test on a city the model
   has never seen.
